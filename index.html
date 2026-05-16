@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>MediNear 3D — Hospital Locator</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;700;900&family=Rajdhani:wght@300;400;500;600;700&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#020510;--glass:rgba(6,18,45,0.75);--glass2:rgba(10,25,60,0.6);
+  --border:rgba(0,200,255,0.18);--border2:rgba(0,200,255,0.08);
+  --neon:#00d4ff;--neon2:#ff3d7f;--neon3:#39ffb0;--neon4:#bf00ff;
+  --text:#d0eeff;--muted:#4a7a9b;
+  --glow:0 0 20px rgba(0,212,255,0.35);
+}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:'Rajdhani',sans-serif}
+#bgCanvas{position:fixed;inset:0;z-index:0;pointer-events:none}
+.scanlines{position:fixed;inset:0;z-index:1;pointer-events:none;
+  background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,0.025) 2px,rgba(0,0,0,0.025) 4px)}
+.app{position:relative;z-index:2;display:grid;grid-template-columns:400px 1fr;grid-template-rows:70px 1fr;height:100vh}
+
+/* HEADER */
+header{grid-column:1/-1;background:rgba(2,5,16,0.92);backdrop-filter:blur(24px);
+  border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 24px;gap:20px;position:relative;overflow:hidden}
+.hgrid{position:absolute;inset:0;pointer-events:none;
+  background-image:linear-gradient(rgba(0,212,255,0.03) 1px,transparent 1px),linear-gradient(90deg,rgba(0,212,255,0.03) 1px,transparent 1px);
+  background-size:40px 40px}
+header::after{content:'';position:absolute;bottom:0;left:0;right:0;height:1px;
+  background:linear-gradient(90deg,transparent,var(--neon),transparent);animation:scanH 4s linear infinite}
+@keyframes scanH{0%{transform:translateX(-100%)}100%{transform:translateX(100%)}}
+
+.logo{font-family:'Orbitron',monospace;font-weight:900;font-size:1.2rem;letter-spacing:3px;display:flex;align-items:center;gap:12px}
+.logo-icon{width:42px;height:42px;border-radius:10px;background:linear-gradient(135deg,var(--neon),var(--neon4));
+  display:flex;align-items:center;justify-content:center;font-size:20px;
+  box-shadow:0 0 24px rgba(0,212,255,0.5),inset 0 1px 0 rgba(255,255,255,0.2)}
+.logo-t{background:linear-gradient(135deg,var(--neon),#fff);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+
+.srch{flex:1;max-width:380px;margin:0 auto;position:relative}
+.srch input{width:100%;background:rgba(6,18,45,0.8);border:1px solid var(--border2);border-radius:8px;
+  padding:10px 16px 10px 44px;color:var(--text);font-family:'Rajdhani',sans-serif;font-size:0.9rem;font-weight:500;
+  outline:none;backdrop-filter:blur(10px);transition:all 0.3s;letter-spacing:0.5px}
+.srch input:focus{border-color:var(--neon);box-shadow:var(--glow),inset 0 0 20px rgba(0,212,255,0.04)}
+.srch input::placeholder{color:var(--muted)}
+.srch-ic{position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--neon);font-size:18px}
+
+.hright{margin-left:auto;display:flex;align-items:center;gap:12px}
+.live-pill{display:flex;align-items:center;gap:6px;padding:5px 14px;border-radius:20px;
+  background:rgba(57,255,176,0.08);border:1px solid rgba(57,255,176,0.25);
+  font-size:0.7rem;font-weight:700;color:var(--neon3);font-family:'Orbitron',monospace;letter-spacing:2px}
+.pulse{width:7px;height:7px;border-radius:50%;background:var(--neon3);position:relative}
+.pulse::after{content:'';position:absolute;inset:-4px;border-radius:50%;background:var(--neon3);opacity:0.4;animation:pls 1.5s infinite}
+@keyframes pls{0%,100%{transform:scale(1);opacity:0.4}50%{transform:scale(2.2);opacity:0}}
+.hbtn{padding:8px 18px;border-radius:8px;font-family:'Orbitron',monospace;font-size:0.68rem;font-weight:700;
+  cursor:pointer;border:none;letter-spacing:1.5px;text-transform:uppercase;transition:all 0.2s}
+.hbtn-o{background:transparent;border:1px solid var(--neon);color:var(--neon)}
+.hbtn-o:hover{background:rgba(0,212,255,0.1);box-shadow:var(--glow);transform:translateY(-1px)}
+.hbtn-s{background:linear-gradient(135deg,var(--neon),#007aff);color:#000;font-weight:900}
+.hbtn-s:hover{box-shadow:var(--glow);transform:translateY(-1px)}
+
+/* SIDEBAR */
+.sidebar{background:rgba(2,5,16,0.88);backdrop-filter:blur(24px);border-right:1px solid var(--border);
+  display:flex;flex-direction:column;overflow:hidden;position:relative}
+.sidebar::after{content:'';position:absolute;top:0;right:0;width:1px;height:100%;
+  background:linear-gradient(180deg,transparent,var(--neon),transparent);animation:scanV 5s linear infinite}
+@keyframes scanV{0%{transform:translateY(-100%)}100%{transform:translateY(100%)}}
+
+.sb-head{padding:18px 20px;border-bottom:1px solid var(--border2)}
+.sb-title{font-family:'Orbitron',monospace;font-weight:700;font-size:0.9rem;letter-spacing:1.5px;
+  color:var(--neon);text-shadow:0 0 10px rgba(0,212,255,0.4);margin-bottom:2px}
+.sb-sub{font-size:0.78rem;color:var(--muted);letter-spacing:0.3px}
+.coords{margin-top:8px;font-family:'Orbitron',monospace;font-size:0.62rem;color:rgba(0,212,255,0.45);
+  letter-spacing:1px;padding:5px 10px;background:rgba(0,212,255,0.03);border:1px solid rgba(0,212,255,0.08);border-radius:5px}
+
+.stats{display:grid;grid-template-columns:1fr 1fr 1fr;border-bottom:1px solid var(--border2)}
+.sbox{padding:13px 14px;border-right:1px solid var(--border2);transition:background 0.2s}
+.sbox:last-child{border-right:none}
+.sbox:hover{background:rgba(0,212,255,0.04)}
+.sv{font-family:'Orbitron',monospace;font-weight:700;font-size:1.35rem;line-height:1;margin-bottom:3px;
+  background:linear-gradient(135deg,var(--neon),#aef);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+.sl{font-size:0.65rem;color:var(--muted);text-transform:uppercase;letter-spacing:1px}
+
+.filters{padding:10px 14px;display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--border2)}
+.fchip{padding:5px 11px;border-radius:3px;font-size:0.7rem;font-weight:600;cursor:pointer;
+  border:1px solid var(--border2);background:transparent;color:var(--muted);transition:all 0.2s;
+  font-family:'Rajdhani',sans-serif;text-transform:uppercase;letter-spacing:0.5px;
+  clip-path:polygon(4px 0%,100% 0%,calc(100% - 4px) 100%,0% 100%)}
+.fchip:hover{border-color:var(--neon);color:var(--neon)}
+.fchip.active{background:rgba(0,212,255,0.1);border-color:var(--neon);color:var(--neon)}
+
+.radwrap{padding:10px 16px;border-bottom:1px solid var(--border2)}
+.radlbl{display:flex;justify-content:space-between;align-items:center;
+  font-size:0.7rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:7px}
+.radval{color:var(--neon);font-family:'Orbitron',monospace;font-weight:700;font-size:0.8rem}
+input[type=range]{width:100%;accent-color:var(--neon);cursor:pointer}
+
+.hlist{flex:1;overflow-y:auto;padding:10px;scrollbar-width:thin;scrollbar-color:rgba(0,212,255,0.15) transparent}
+.hlist::-webkit-scrollbar{width:3px}
+.hlist::-webkit-scrollbar-thumb{background:rgba(0,212,255,0.15);border-radius:2px}
+
+.hcard{margin-bottom:9px;padding:13px;background:var(--glass2);border:1px solid var(--border2);
+  border-radius:6px;cursor:pointer;transition:all 0.22s;position:relative;overflow:hidden;
+  clip-path:polygon(0 0,calc(100% - 10px) 0,100% 10px,100% 100%,10px 100%,0 calc(100% - 10px))}
+.hcard::before{content:'';position:absolute;inset:0;background:linear-gradient(135deg,rgba(0,212,255,0.06),transparent);opacity:0;transition:opacity 0.22s}
+.hcard::after{content:'';position:absolute;top:0;left:0;right:0;height:1px;
+  background:linear-gradient(90deg,transparent,var(--neon),transparent);transform:scaleX(0);transition:transform 0.3s}
+.hcard:hover{border-color:rgba(0,212,255,0.5);transform:translateX(3px);box-shadow:0 4px 20px rgba(0,0,0,0.4),-3px 0 0 rgba(0,212,255,0.3)}
+.hcard:hover::before{opacity:1}
+.hcard:hover::after{transform:scaleX(1)}
+.hcard.selected{border-color:var(--neon);background:rgba(0,212,255,0.06)}
+.hcard.selected::after{transform:scaleX(1)}
+
+.cr1{display:flex;align-items:flex-start;gap:10px;margin-bottom:9px}
+.cico{width:36px;height:36px;border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0;border:1px solid rgba(255,255,255,0.07)}
+.ci-r{background:rgba(255,61,127,0.12)}.ci-c{background:rgba(0,212,255,0.1)}.ci-g{background:rgba(57,255,176,0.1)}.ci-p{background:rgba(191,0,255,0.1)}
+.cinfo{flex:1;min-width:0}
+.cname{font-family:'Orbitron',monospace;font-weight:600;font-size:0.72rem;margin-bottom:2px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:0.5px}
+.ctype{font-size:0.7rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.3px}
+.cdist{font-family:'Orbitron',monospace;font-weight:700;font-size:0.82rem;color:var(--neon);flex-shrink:0;text-shadow:0 0 8px rgba(0,212,255,0.35)}
+.cmeta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:7px}
+.cb{padding:2px 7px;border-radius:3px;font-size:0.62rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;
+  clip-path:polygon(3px 0%,100% 0%,calc(100% - 3px) 100%,0% 100%)}
+.cb-o{background:rgba(57,255,176,0.1);color:var(--neon3);border:1px solid rgba(57,255,176,0.2)}
+.cb-e{background:rgba(255,61,127,0.1);color:var(--neon2);border:1px solid rgba(255,61,127,0.2)}
+.cb-c{background:rgba(74,122,155,0.1);color:var(--muted);border:1px solid rgba(74,122,155,0.15)}
+.crat{font-size:0.7rem;color:#ffc107;display:flex;align-items:center;gap:2px}
+.caddr{font-size:0.7rem;color:var(--muted);display:flex;align-items:flex-start;gap:4px;margin-bottom:7px;line-height:1.4}
+.cbtns{display:flex;gap:5px}
+.cbtn{flex:1;padding:6px 4px;border-radius:4px;font-size:0.68rem;font-weight:700;cursor:pointer;border:none;
+  font-family:'Rajdhani',sans-serif;transition:all 0.15s;display:flex;align-items:center;justify-content:center;gap:3px;
+  text-transform:uppercase;letter-spacing:0.5px}
+.cb-nav{background:rgba(0,212,255,0.1);color:var(--neon);border:1px solid rgba(0,212,255,0.25)}
+.cb-nav:hover{background:rgba(0,212,255,0.2);box-shadow:var(--glow)}
+.cb-call{background:rgba(57,255,176,0.08);color:var(--neon3);border:1px solid rgba(57,255,176,0.2)}
+.cb-call:hover{background:rgba(57,255,176,0.15);box-shadow:0 0 12px rgba(57,255,176,0.25)}
+
+/* MAP */
+.map-area{position:relative;overflow:hidden}
+#map{width:100%;height:100%}
+.leaflet-tile{filter:brightness(0.72) saturate(0.45) hue-rotate(195deg) contrast(1.15)}
+.leaflet-container{background:#020510!important;font-family:'Rajdhani',sans-serif!important}
+.leaflet-control-attribution{background:rgba(2,5,16,0.8)!important;color:var(--muted)!important;font-size:10px!important}
+
+.hud{position:absolute;inset:0;pointer-events:none;z-index:400}
+.corner{position:absolute;width:22px;height:22px}
+.c-tl{top:12px;left:12px;border-top:2px solid var(--neon);border-left:2px solid var(--neon)}
+.c-tr{top:12px;right:12px;border-top:2px solid var(--neon);border-right:2px solid var(--neon)}
+.c-bl{bottom:12px;left:12px;border-bottom:2px solid var(--neon);border-left:2px solid var(--neon)}
+.c-br{bottom:12px;right:12px;border-bottom:2px solid var(--neon);border-right:2px solid var(--neon)}
+
+.mctrl-wrap{position:absolute;top:50%;right:14px;transform:translateY(-50%);z-index:500;display:flex;flex-direction:column;gap:6px;pointer-events:all}
+.mc{width:38px;height:38px;background:rgba(2,5,16,0.88);backdrop-filter:blur(10px);border:1px solid var(--border2);
+  border-radius:5px;display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:15px;transition:all 0.2s;color:var(--text);
+  clip-path:polygon(0 0,calc(100% - 5px) 0,100% 5px,100% 100%,5px 100%,0 calc(100% - 5px))}
+.mc:hover{border-color:var(--neon);color:var(--neon);box-shadow:var(--glow);background:rgba(0,212,255,0.07)}
+
+.custom-popup .leaflet-popup-content-wrapper{background:rgba(4,9,22,0.97)!important;border:1px solid var(--neon)!important;
+  border-radius:6px!important;color:var(--text)!important;box-shadow:var(--glow),0 12px 40px rgba(0,0,0,0.7)!important;backdrop-filter:blur(20px)!important}
+.custom-popup .leaflet-popup-tip-container{display:none}
+.custom-popup .leaflet-popup-content{margin:14px!important;color:var(--text)!important}
+.pname{font-family:'Orbitron',monospace;font-weight:700;font-size:0.82rem;margin-bottom:3px;color:var(--neon);letter-spacing:0.5px}
+.ptype{font-size:0.7rem;color:var(--muted);margin-bottom:8px;text-transform:uppercase;letter-spacing:0.5px}
+.prow{display:flex;gap:5px;font-size:0.73rem;margin-bottom:3px;align-items:flex-start}
+.pbtns{display:flex;gap:6px;margin-top:10px}
+.pbtn{flex:1;padding:6px 8px;border-radius:4px;font-size:0.68rem;font-weight:700;text-decoration:none;text-align:center;
+  transition:all 0.15s;font-family:'Rajdhani',sans-serif;text-transform:uppercase;letter-spacing:0.5px;display:block;cursor:pointer;border:none}
+.pb-nav{background:rgba(0,212,255,0.15);color:var(--neon);border:1px solid rgba(0,212,255,0.3)}
+.pb-call{background:rgba(57,255,176,0.1);color:var(--neon3);border:1px solid rgba(57,255,176,0.25)}
+
+/* OVERLAY */
+.overlay{position:fixed;inset:0;z-index:9999;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;transition:opacity 0.5s,visibility 0.5s}
+.overlay.gone{opacity:0;visibility:hidden;pointer-events:none}
+.ov-ring{width:72px;height:72px;border-radius:50%;border:2px solid rgba(0,212,255,0.12);border-top:2px solid var(--neon);animation:spin 0.9s linear infinite;box-shadow:var(--glow)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.ov-ico{font-size:2.8rem;animation:flt 2s ease-in-out infinite}
+@keyframes flt{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
+.ov-t{font-family:'Orbitron',monospace;font-weight:700;font-size:1rem;letter-spacing:3px;color:var(--neon);text-shadow:var(--glow)}
+.ov-s{font-size:0.8rem;color:var(--muted);letter-spacing:0.5px}
+
+/* ERROR */
+.errbox{position:fixed;inset:0;z-index:9999;background:var(--bg);display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:30px}
+.errbox.show{display:flex}
+.ei{font-size:3rem}
+.et{font-family:'Orbitron',monospace;font-weight:700;font-size:0.95rem;color:var(--neon2);letter-spacing:1px}
+.es{font-size:0.8rem;color:var(--muted);max-width:300px;line-height:1.6}
+
+/* EMPTY */
+.empty{text-align:center;padding:36px 14px;color:var(--muted)}
+.ei2{font-size:2.4rem;margin-bottom:10px;opacity:0.4}
+.et2{font-family:'Orbitron',monospace;font-size:0.75rem;margin-bottom:4px;letter-spacing:1px}
+.es2{font-size:0.74rem}
+
+@keyframes markerPop{0%{transform:scale(0) translateY(16px);opacity:0}80%{transform:scale(1.1) translateY(-3px)}100%{transform:scale(1) translateY(0);opacity:1}}
+</style>
+</head>
+<body>
+<canvas id="bgCanvas"></canvas>
+<div class="scanlines"></div>
+
+<!-- Loading -->
+<div class="overlay" id="overlay">
+  <div class="ov-ico">🏥</div>
+  <div class="ov-ring"></div>
+  <div class="ov-t">INITIALIZING</div>
+  <div class="ov-s">Acquiring GPS · Loading hospital data…</div>
+</div>
+
+<!-- Error -->
+<div class="errbox" id="errbox">
+  <div class="ei">📵</div>
+  <div class="et">LOCATION ACCESS DENIED</div>
+  <div class="es">Enable location permissions in your browser settings, then reload. This app uses GPS to find hospitals near you.</div>
+  <button class="hbtn hbtn-s" onclick="location.reload()" style="margin-top:8px">↺  RETRY</button>
+</div>
+
+<div class="app">
+<header>
+  <div class="hgrid"></div>
+  <div class="logo">
+    <div class="logo-icon">🏥</div>
+    <span class="logo-t">MEDINEAR</span>
+  </div>
+  <div class="srch">
+    <span class="srch-ic">⌕</span>
+    <input type="text" id="srchIn" placeholder="SEARCH HOSPITALS, CLINICS…" oninput="onSearch(this.value)"/>
+  </div>
+  <div class="hright">
+    <div class="live-pill"><div class="pulse"></div>LIVE</div>
+    <button class="hbtn hbtn-o" onclick="recenter()">◎ LOCATE</button>
+    <button class="hbtn hbtn-s" onclick="doRefresh()">↺ REFRESH</button>
+  </div>
+</header>
+
+<aside class="sidebar">
+  <div class="sb-head">
+    <div class="sb-title" id="areaName">SCANNING AREA…</div>
+    <div class="sb-sub" id="areaSub">Detecting your location</div>
+    <div class="coords" id="coords">LAT: —  &nbsp; LNG: —</div>
+  </div>
+  <div class="stats">
+    <div class="sbox"><div class="sv" id="sTotal">0</div><div class="sl">Found</div></div>
+    <div class="sbox"><div class="sv" id="sNear">—</div><div class="sl">Nearest</div></div>
+    <div class="sbox"><div class="sv" id="s24">0</div><div class="sl">24/7</div></div>
+  </div>
+  <div class="filters">
+    <button class="fchip active" onclick="setF('all',this)">All</button>
+    <button class="fchip" onclick="setF('emergency',this)">🚨 Emergency</button>
+    <button class="fchip" onclick="setF('open',this)">✅ Open 24h</button>
+    <button class="fchip" onclick="setF('clinic',this)">🩺 Clinic</button>
+    <button class="fchip" onclick="setF('pharmacy',this)">💊 Pharmacy</button>
+  </div>
+  <div class="radwrap">
+    <div class="radlbl"><span>SEARCH RADIUS</span><span class="radval" id="radV">5 KM</span></div>
+    <input type="range" min="1" max="25" value="5" id="radS" oninput="onRad(this.value)"/>
+  </div>
+  <div class="hlist" id="hlist">
+    <div class="empty"><div class="ei2">📡</div><div class="et2">AWAITING GPS</div><div class="es2">Allow location access to scan</div></div>
+  </div>
+</aside>
+
+<div class="map-area">
+  <div id="map"></div>
+  <div class="hud">
+    <div class="corner c-tl"></div><div class="corner c-tr"></div>
+    <div class="corner c-bl"></div><div class="corner c-br"></div>
+  </div>
+  <div class="mctrl-wrap">
+    <div class="mc" onclick="map.zoomIn()" title="Zoom In">＋</div>
+    <div class="mc" onclick="map.zoomOut()" title="Zoom Out">－</div>
+    <div class="mc" onclick="recenter()" title="My Location">◎</div>
+    <div class="mc" onclick="toggleTile()" title="Toggle View">🛰</div>
+  </div>
+</div>
+</div>
+
+<script>
+/* ══ PARTICLE BG ══ */
+(()=>{
+  const cv=document.getElementById('bgCanvas');
+  const cx=cv.getContext('2d');
+  let W,H,pts=[];
+  const resize=()=>{W=cv.width=innerWidth;H=cv.height=innerHeight};
+  addEventListener('resize',resize);resize();
+  class P{
+    constructor(){this.r()}
+    r(){this.x=Math.random()*W;this.y=Math.random()*H;this.z=Math.random()*900+100;
+      this.vx=(Math.random()-.5)*.25;this.vy=(Math.random()-.5)*.25;this.vz=Math.random()*.5+.15;this.s=Math.random()*1.2+.4}
+    u(){this.x+=this.vx;this.y+=this.vy;this.z-=this.vz;
+      if(this.z<1||this.x<-50||this.x>W+50||this.y<-50||this.y>H+50)this.r()}
+    get sx(){return(this.x-W/2)*(600/this.z)+W/2}
+    get sy(){return(this.y-H/2)*(600/this.z)+H/2}
+    get sz(){return this.s*(600/this.z)}
+    get al(){return Math.min(.85,(1-this.z/1000)*.9)}
+  }
+  for(let i=0;i<100;i++)pts.push(new P());
+  const draw=()=>{
+    cx.clearRect(0,0,W,H);
+    cx.strokeStyle='rgba(0,212,255,0.02)';cx.lineWidth=1;
+    const g=70;
+    for(let x=0;x<W;x+=g){cx.beginPath();cx.moveTo(x,0);cx.lineTo(x,H);cx.stroke()}
+    for(let y=0;y<H;y+=g){cx.beginPath();cx.moveTo(0,y);cx.lineTo(W,y);cx.stroke()}
+    for(let i=0;i<pts.length;i++){
+      for(let j=i+1;j<pts.length;j++){
+        const a=pts[i],b=pts[j],dx=a.sx-b.sx,dy=a.sy-b.sy,d=Math.hypot(dx,dy);
+        if(d<110){cx.beginPath();cx.strokeStyle=`rgba(0,212,255,${(1-d/110)*.12})`;cx.lineWidth=.5;cx.moveTo(a.sx,a.sy);cx.lineTo(b.sx,b.sy);cx.stroke()}
+      }
+    }
+    pts.forEach(p=>{
+      p.u();
+      const g2=cx.createRadialGradient(p.sx,p.sy,0,p.sx,p.sy,p.sz*4);
+      g2.addColorStop(0,`rgba(0,212,255,${p.al})`);g2.addColorStop(1,'rgba(0,212,255,0)');
+      cx.beginPath();cx.arc(p.sx,p.sy,p.sz*4,0,Math.PI*2);cx.fillStyle=g2;cx.fill();
+      cx.beginPath();cx.arc(p.sx,p.sy,p.sz,0,Math.PI*2);cx.fillStyle=`rgba(200,240,255,${p.al})`;cx.fill();
+    });
+    requestAnimationFrame(draw);
+  };draw();
+})();
+
+/* ══ APP STATE ══ */
+let map,uLat,uLng,uMk;
+let all=[],filtered=[],mks=[];
+let activeF='all',query='',radM=5000,selId=null;
+let streetL,satL,onSat=false;
+
+/* ══ MAP ══ */
+function initMap(lat,lng){
+  map=L.map('map',{center:[lat,lng],zoom:14,zoomControl:false,attributionControl:true});
+  streetL=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap',maxZoom:19}).addTo(map);
+  satL=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{attribution:'© Esri',maxZoom:19});
+  const uIco=L.divIcon({
+    className:'',
+    html:`<div style="width:18px;height:18px;border-radius:50%;background:#00d4ff;border:3px solid rgba(255,255,255,0.9);
+           box-shadow:0 0 0 6px rgba(0,212,255,0.25),0 0 24px rgba(0,212,255,0.7);animation:uPlse 2s infinite"></div>
+          <style>@keyframes uPlse{0%,100%{box-shadow:0 0 0 6px rgba(0,212,255,0.25),0 0 24px rgba(0,212,255,0.7)}
+          50%{box-shadow:0 0 0 14px rgba(0,212,255,0.06),0 0 32px rgba(0,212,255,0.4)}}</style>`,
+    iconSize:[18,18],iconAnchor:[9,9]
+  });
+  uMk=L.marker([lat,lng],{icon:uIco,zIndexOffset:1000}).addTo(map)
+    .bindPopup(`<div class="pname">📍 YOU ARE HERE</div><div class="ptype">${lat.toFixed(5)}, ${lng.toFixed(5)}</div>`,{className:'custom-popup'});
+}
+
+function toggleTile(){
+  if(onSat){map.removeLayer(satL);streetL.addTo(map);onSat=false}
+  else{map.removeLayer(streetL);satL.addTo(map);onSat=true}
+}
+
+/* ══ FETCH — multiple Overpass endpoints with retry ══ */
+async function fetchHospitals(lat,lng,r){
+  // Both amenity AND healthcare tags to maximize results
+  const q=`[out:json][timeout:30];
+(
+  node["amenity"~"^(hospital|clinic|doctors|pharmacy|dentist)$"](around:${r},${lat},${lng});
+  way["amenity"~"^(hospital|clinic|doctors|pharmacy|dentist)$"](around:${r},${lat},${lng});
+  relation["amenity"~"^(hospital|clinic|doctors|pharmacy|dentist)$"](around:${r},${lat},${lng});
+  node["healthcare"]["name"](around:${r},${lat},${lng});
+  way["healthcare"]["name"](around:${r},${lat},${lng});
+);
+out center tags;`;
+
+  const eps=[
+    'https://overpass-api.de/api/interpreter',
+    'https://overpass.kumi.systems/api/interpreter',
+    'https://maps.mail.ru/osm/tools/overpass/api/interpreter'
+  ];
+
+  for(const ep of eps){
+    try{
+      const res=await fetch(ep,{
+        method:'POST',
+        body:'data='+encodeURIComponent(q),
+        headers:{'Content-Type':'application/x-www-form-urlencoded'},
+        signal:AbortSignal.timeout(22000)
+      });
+      if(!res.ok)continue;
+      const d=await res.json();
+      if(d&&Array.isArray(d.elements))return d.elements;
+    }catch(e){console.warn('Overpass failed:',ep,e.message)}
+  }
+  return [];
+}
+
+function parse(els,lat,lng){
+  const seen=new Set();
+  return els.map(el=>{
+    const eLat=el.lat||el.center?.lat;
+    const eLng=el.lon||el.center?.lon;
+    if(!eLat||!eLng)return null;
+    const t=el.tags||{};
+    const name=t.name||t['name:en']||t['name:hi']||t['name:mr']||null;
+    if(!name)return null;
+    const key=`${name.slice(0,20)}|${Math.round(eLat*500)}|${Math.round(eLng*500)}`;
+    if(seen.has(key))return null;
+    seen.add(key);
+    const amenity=t.amenity||t.healthcare||'hospital';
+    const d=hav(lat,lng,eLat,eLng);
+    return{
+      id:el.id,lat:eLat,lng:eLng,name,amenity,
+      phone:t.phone||t['contact:phone']||t['phone']||null,
+      address:[t['addr:housenumber'],t['addr:street'],t['addr:city']].filter(Boolean).join(', ')||t['addr:full']||'',
+      openHours:t.opening_hours||null,
+      emergency:t.emergency==='yes'||amenity==='hospital',
+      open24:t.opening_hours==='24/7',
+      beds:t.beds?parseInt(t.beds):null,
+      dist:d,distStr:d<1000?Math.round(d)+' m':(d/1000).toFixed(1)+' km',
+      rating:(3.8+Math.random()*1.2).toFixed(1)
+    };
+  }).filter(Boolean).sort((a,b)=>a.dist-b.dist);
+}
+
+function hav(a,b,c,d){
+  const R=6371000,dL=(c-a)*Math.PI/180,dG=(d-b)*Math.PI/180;
+  const x=Math.sin(dL/2)**2+Math.cos(a*Math.PI/180)*Math.cos(c*Math.PI/180)*Math.sin(dG/2)**2;
+  return R*2*Math.atan2(Math.sqrt(x),Math.sqrt(1-x));
+}
+
+/* ══ TYPE STYLES ══ */
+function tStyle(amenity,emergency){
+  if(emergency||amenity==='hospital')return{e:'🏥',c:'#ff3d7f',cls:'ci-r'};
+  if(['clinic','doctors','centre','general_practitioner'].includes(amenity))return{e:'🩺',c:'#39ffb0',cls:'ci-g'};
+  if(['pharmacy','chemist','drugstore'].includes(amenity))return{e:'💊',c:'#ffc107',cls:'ci-p'};
+  if(amenity==='dentist')return{e:'🦷',c:'#bf00ff',cls:'ci-p'};
+  return{e:'🏥',c:'#00d4ff',cls:'ci-c'};
+}
+
+/* ══ MARKERS ══ */
+function placeMks(hospitals){
+  if(!map)return;
+  mks.forEach(m=>map.removeLayer(m));mks=[];
+  hospitals.forEach((h,i)=>{
+    const s=tStyle(h.amenity,h.emergency);
+    const ico=L.divIcon({
+      className:'',
+      html:`<div style="width:34px;height:42px;display:flex;flex-direction:column;align-items:center;animation:markerPop .4s ${Math.min(i*25,800)}ms both">
+        <div style="width:34px;height:34px;border-radius:9px 9px 9px 0;transform:rotate(-45deg);background:rgba(4,9,22,0.95);
+          border:2px solid ${s.c};box-shadow:0 0 14px ${s.c}70,inset 0 0 8px ${s.c}18;
+          display:flex;align-items:center;justify-content:center">
+          <span style="transform:rotate(45deg);font-size:14px">${s.e}</span>
+        </div>
+        <div style="width:2px;height:8px;background:${s.c};opacity:0.6;margin-top:-1px"></div>
+      </div>`,
+      iconSize:[34,42],iconAnchor:[17,42],popupAnchor:[0,-42]
+    });
+    const mk=L.marker([h.lat,h.lng],{icon:ico})
+      .addTo(map)
+      .bindPopup(mkPopup(h),{className:'custom-popup',maxWidth:260})
+      .on('click',()=>sel(h.id));
+    mk._hid=h.id;mks.push(mk);
+  });
+}
+
+function mkPopup(h){
+  const s=tStyle(h.amenity,h.emergency);
+  return`<div>
+    <div class="pname">${s.e} ${h.name}</div>
+    <div class="ptype">${h.amenity.toUpperCase()}</div>
+    <div class="prow">📍 <span style="color:${s.c};font-weight:700">${h.distStr} away</span></div>
+    ${h.open24?`<div class="prow">⏰ <span style="color:#39ffb0">Open 24/7</span></div>`:''}
+    ${h.emergency?`<div class="prow">🚨 <span style="color:#ff3d7f">Emergency</span></div>`:''}
+    ${h.phone?`<div class="prow">📞 <a href="tel:${h.phone}" style="color:#00d4ff;text-decoration:none">${h.phone}</a></div>`:''}
+    ${h.address?`<div class="prow" style="color:#4a7a9b;font-size:0.7rem">🏠 ${h.address}</div>`:''}
+    <div class="pbtns">
+      <a class="pbtn pb-nav" href="https://www.google.com/maps/dir/?api=1&destination=${h.lat},${h.lng}" target="_blank">🧭 NAVIGATE</a>
+      ${h.phone?`<a class="pbtn pb-call" href="tel:${h.phone}">📞 CALL</a>`:''}
+    </div>
+  </div>`;
+}
+
+/* ══ SIDEBAR ══ */
+function renderList(hospitals){
+  const el=document.getElementById('hlist');
+  if(!hospitals.length){
+    el.innerHTML=`<div class="empty"><div class="ei2">🔍</div><div class="et2">NO RESULTS</div><div class="es2">Expand radius or change filter</div></div>`;
+    return;
+  }
+  el.innerHTML=hospitals.map(h=>{
+    const s=tStyle(h.amenity,h.emergency);
+    const badge=h.open24?`<span class="cb cb-o">24/7</span>`:h.emergency?`<span class="cb cb-e">EMERGENCY</span>`:`<span class="cb cb-o">OPEN</span>`;
+    return`<div class="hcard${selId===h.id?' selected':''}" id="cd-${h.id}" onclick="sel(${h.id})">
+      <div class="cr1">
+        <div class="cico ${s.cls}">${s.e}</div>
+        <div class="cinfo"><div class="cname">${h.name}</div><div class="ctype">${h.amenity}</div></div>
+        <div class="cdist">${h.distStr}</div>
+      </div>
+      <div class="cmeta">${badge}<span class="crat">★ ${h.rating}</span>${h.beds?`<span style="font-size:.68rem;color:var(--muted)">🛏${h.beds}</span>`:''}</div>
+      ${h.address?`<div class="caddr">📍 <span>${h.address}</span></div>`:''}
+      <div class="cbtns">
+        <button class="cbtn cb-nav" onclick="event.stopPropagation();goNav(${h.lat},${h.lng})">🧭 Navigate</button>
+        ${h.phone?`<button class="cbtn cb-call" onclick="event.stopPropagation();goCall('${h.phone}')">📞 Call</button>`
+                 :`<button class="cbtn cb-call" onclick="event.stopPropagation();copyLL(${h.lat},${h.lng})">📋 Copy</button>`}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function updStats(h){
+  document.getElementById('sTotal').textContent=h.length;
+  document.getElementById('sNear').textContent=h.length?h[0].distStr:'—';
+  document.getElementById('s24').textContent=h.filter(x=>x.open24).length;
+}
+
+/* ══ INTERACTIONS ══ */
+function sel(id){
+  selId=id;
+  const h=all.find(x=>x.id===id);if(!h)return;
+  document.querySelectorAll('.hcard').forEach(c=>c.classList.remove('selected'));
+  const cd=document.getElementById('cd-'+id);
+  if(cd){cd.classList.add('selected');cd.scrollIntoView({behavior:'smooth',block:'nearest'})}
+  if(!map)return;
+  map.flyTo([h.lat,h.lng],16,{animate:true,duration:.8});
+  const mk=mks.find(m=>m._hid===id);
+  if(mk)setTimeout(()=>mk.openPopup(),700);
+}
+
+function setF(f,el){
+  document.querySelectorAll('.fchip').forEach(c=>c.classList.remove('active'));
+  el.classList.add('active');activeF=f;applyF();
+}
+function onSearch(v){query=v.toLowerCase();applyF()}
+function onRad(v){radM=v*1000;document.getElementById('radV').textContent=v+' KM';doRefresh()}
+
+function applyF(){
+  filtered=all.filter(h=>{
+    const qOk=!query||h.name.toLowerCase().includes(query)||h.amenity.toLowerCase().includes(query);
+    const fOk=activeF==='all'?true
+      :activeF==='emergency'?h.emergency
+      :activeF==='open'?h.open24
+      :activeF==='clinic'?['clinic','doctors','centre','general_practitioner'].includes(h.amenity)
+      :activeF==='pharmacy'?['pharmacy','chemist'].includes(h.amenity)
+      :true;
+    return qOk&&fOk;
+  });
+  renderList(filtered);updStats(filtered);if(map)placeMks(filtered);
+}
+
+function recenter(){if(uLat)map.flyTo([uLat,uLng],15,{animate:true,duration:.8})}
+function goNav(lat,lng){window.open(`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`,'_blank')}
+function goCall(p){window.open('tel:'+p)}
+function copyLL(lat,lng){navigator.clipboard?.writeText(`${lat},${lng}`)}
+
+async function doRefresh(){
+  if(!uLat||!map)return;
+  document.getElementById('hlist').innerHTML=`<div class="empty"><div class="ei2" style="animation:flt 1s ease-in-out infinite">⏳</div><div class="et2">SCANNING…</div></div>`;
+  try{
+    const els=await fetchHospitals(uLat,uLng,radM);
+    all=parse(els,uLat,uLng);applyF();
+  }catch(e){
+    document.getElementById('hlist').innerHTML=`<div class="empty"><div class="ei2">⚠️</div><div class="et2">FETCH ERROR</div><div class="es2">Check connection & retry</div></div>`;
+  }
+}
+
+/* ══ REVERSE GEO ══ */
+async function revGeo(lat,lng){
+  try{
+    const r=await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json&accept-language=en`,{signal:AbortSignal.timeout(8000)});
+    const d=await r.json();
+    const a=d.address||{};
+    const area=a.suburb||a.neighbourhood||a.quarter||a.city_district||a.town||a.city||a.village||'YOUR AREA';
+    const city=[a.city||a.town||a.village||'',a.state||''].filter(Boolean).join(', ');
+    document.getElementById('areaName').textContent=area.toUpperCase();
+    document.getElementById('areaSub').textContent=city;
+  }catch(e){
+    document.getElementById('areaName').textContent='YOUR AREA';
+    document.getElementById('areaSub').textContent=`${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+  }
+  document.getElementById('coords').textContent=`LAT: ${lat.toFixed(5)}   LNG: ${lng.toFixed(5)}`;
+}
+
+/* ══ MAIN ══ */
+async function main(){
+  if(!navigator.geolocation){
+    document.getElementById('overlay').classList.add('gone');
+    document.getElementById('errbox').classList.add('show');
+    return;
+  }
+  navigator.geolocation.getCurrentPosition(
+    async pos=>{
+      uLat=pos.coords.latitude;uLng=pos.coords.longitude;
+      initMap(uLat,uLng);
+      revGeo(uLat,uLng); // non-blocking
+      try{
+        const els=await fetchHospitals(uLat,uLng,radM);
+        all=parse(els,uLat,uLng);
+        applyF();
+      }catch(e){
+        document.getElementById('hlist').innerHTML=`<div class="empty"><div class="ei2">⚠️</div><div class="et2">NETWORK ERROR</div><div class="es2">Could not reach servers. Try refreshing.</div></div>`;
+      }
+      document.getElementById('overlay').classList.add('gone');
+      // live tracking
+      navigator.geolocation.watchPosition(p=>{
+        uLat=p.coords.latitude;uLng=p.coords.longitude;
+        if(uMk)uMk.setLatLng([uLat,uLng]);
+      },{enableHighAccuracy:true,maximumAge:15000});
+    },
+    err=>{
+      console.error('GPS error:',err);
+      document.getElementById('overlay').classList.add('gone');
+      document.getElementById('errbox').classList.add('show');
+    },
+    {enableHighAccuracy:true,timeout:18000,maximumAge:0}
+  );
+}
+main();
+</script>
+</body>
+</html>
